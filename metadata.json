@@ -1,0 +1,6 @@
+{
+  "name": "A/L FocusTrack",
+  "description": "Study timer, weekend class schedule, distraction tracker, monthly analytics, and Android APK project exporter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
