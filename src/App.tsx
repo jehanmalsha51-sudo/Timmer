@@ -3,6 +3,7 @@ import {
   BarChart3,
   CalendarClock,
   List,
+  Moon,
   Settings,
   Smartphone,
   Target,
@@ -10,6 +11,9 @@ import {
 } from 'lucide-react';
 import type {
   ClassItem,
+  SleepEntry,
+  SleepSettings,
+  SleepTimerState,
   StudyEntry,
   StudySettings,
   TabId,
@@ -35,15 +39,27 @@ import {
   loadClasses,
   loadEntries,
   loadSettings,
+  loadSleepEntries,
+  loadSleepSettings,
+  loadSleepTimer,
   loadTimer,
   playFocusChime,
   saveClasses,
   saveEntries,
   saveSettings,
+  saveSleepEntries,
+  saveSleepSettings,
+  saveSleepTimer,
   saveTimer,
 } from './utils/storage';
+import {
+  buildSampleSleepWeek,
+  buildSleepCsvContent,
+  formatTimeHHMM,
+} from './utils/sleepLogic';
 import { useWakeLock } from './hooks/useWakeLock';
 import { StudyView } from './components/StudyView';
+import { SleepView } from './components/SleepView';
 import { ClassesView } from './components/ClassesView';
 import { AnalysisView } from './components/AnalysisView';
 import { LogsView } from './components/LogsView';
@@ -59,6 +75,7 @@ import {
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'study', label: 'Study', icon: Timer },
+  { id: 'sleep', label: 'Sleep', icon: Moon },
   { id: 'classes', label: 'Classes', icon: CalendarClock },
   { id: 'analysis', label: 'Analysis', icon: BarChart3 },
   { id: 'logs', label: 'Logs', icon: List },
@@ -70,6 +87,9 @@ export default function App() {
   const [classes, setClasses] = useState<ClassItem[]>(() => loadClasses());
   const [settings, setSettings] = useState<StudySettings>(() => loadSettings());
   const [timer, setTimer] = useState<TimerState>(() => loadTimer());
+  const [sleepEntries, setSleepEntries] = useState<SleepEntry[]>(() => loadSleepEntries());
+  const [sleepSettings, setSleepSettings] = useState<SleepSettings>(() => loadSleepSettings());
+  const [sleepTimer, setSleepTimer] = useState<SleepTimerState>(() => loadSleepTimer());
 
   const [activeTab, setActiveTab] = useState<TabId>('study');
   const [selectedSubject, setSelectedSubject] = useState<string>('Combined Maths');
@@ -115,17 +135,29 @@ export default function App() {
     saveTimer(timer);
   }, [timer]);
 
-  // Keep Android/mobile screen awake while timer is actively running
+  useEffect(() => {
+    saveSleepEntries(sleepEntries);
+  }, [sleepEntries]);
+
+  useEffect(() => {
+    saveSleepSettings(sleepSettings);
+  }, [sleepSettings]);
+
+  useEffect(() => {
+    saveSleepTimer(sleepTimer);
+  }, [sleepTimer]);
+
+  // Keep Android/mobile screen awake while study timer is actively running
   useWakeLock(timer.status === 'running');
 
-  // Tick timer loop cleanly
+  // Tick study/sleep timer loop cleanly
   useEffect(() => {
-    if (timer.status !== 'running') return;
+    if (timer.status !== 'running' && sleepTimer.status !== 'running') return;
     const id = window.setInterval(() => {
       const current = Date.now();
       setNowEpoch(current);
 
-      if (timer.mode === 'focus' && timer.startEpoch !== null) {
+      if (timer.status === 'running' && timer.mode === 'focus' && timer.startEpoch !== null) {
         const elapsed = timer.accumulatedMs + (current - timer.startEpoch);
         if (elapsed >= timer.focusDurationSec * 1000) {
           setTimer((prev) => ({
@@ -138,14 +170,46 @@ export default function App() {
           notify('Focus block complete. Save your session and take a short break.');
         }
       }
-    }, 200);
+
+      if (
+        sleepTimer.status === 'running' &&
+        sleepTimer.type === 'nap' &&
+        sleepTimer.startEpoch !== null &&
+        !sleepTimer.alertFired
+      ) {
+        const napElapsed = current - sleepTimer.startEpoch;
+        if (napElapsed >= sleepTimer.napLimitMin * 60 * 1000) {
+          setSleepTimer((prev) => ({ ...prev, alertFired: true }));
+          playFocusChime(settings.soundEnabled);
+          notify(`Nap limit reached (${sleepTimer.napLimitMin}m). Time to wake up!`, 'info');
+        }
+      }
+    }, 250);
     return () => window.clearInterval(id);
-  }, [timer.status, timer.mode, timer.startEpoch, timer.accumulatedMs, timer.focusDurationSec, settings.soundEnabled, notify]);
+  }, [
+    timer.status,
+    timer.mode,
+    timer.startEpoch,
+    timer.accumulatedMs,
+    timer.focusDurationSec,
+    sleepTimer.status,
+    sleepTimer.type,
+    sleepTimer.startEpoch,
+    sleepTimer.napLimitMin,
+    sleepTimer.alertFired,
+    settings.soundEnabled,
+    notify,
+  ]);
 
   const elapsedMs =
     timer.status === 'running' && timer.startEpoch !== null
       ? timer.accumulatedMs + Math.max(0, nowEpoch - timer.startEpoch)
       : timer.accumulatedMs;
+
+  const sleepElapsedMs =
+    sleepTimer.status === 'running' && sleepTimer.startEpoch !== null
+      ? Math.max(0, nowEpoch - sleepTimer.startEpoch)
+      : 0;
 
   const streak = useMemo(() => computeStreak(entries), [entries]);
   const examCountdown = useMemo(() => computeExamCountdownDays(settings.examDate), [settings.examDate]);
@@ -410,6 +474,115 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'sleep' && (
+          <SleepView
+            entries={sleepEntries}
+            settings={sleepSettings}
+            timer={sleepTimer}
+            elapsedMs={sleepElapsedMs}
+            onSelectTimerType={(type) => setSleepTimer((prev) => ({ ...prev, type }))}
+            onSetNapLimit={(napLimitMin) => setSleepTimer((prev) => ({ ...prev, napLimitMin }))}
+            onStartSleep={() => {
+              const now = Date.now();
+              setNowEpoch(now);
+              setSleepTimer((prev) => ({
+                ...prev,
+                status: 'running',
+                startEpoch: now,
+                alertFired: false,
+              }));
+              notify(
+                sleepTimer.type === 'nap'
+                  ? `Nap timer started (${sleepTimer.napLimitMin}m limit)`
+                  : 'Night sleep tracking started',
+                'info',
+              );
+            }}
+            onStopAndSaveSleep={(note) => {
+              if (sleepTimer.startEpoch === null) return;
+              const endMs = Date.now();
+              const startObj = new Date(sleepTimer.startEpoch);
+              const endObj = new Date(endMs);
+              const durationSec = Math.max(60, Math.round((endMs - sleepTimer.startEpoch) / 1000));
+              const newEntry: SleepEntry = {
+                id: makeId('sl'),
+                date: toDateStr(endObj),
+                type: sleepTimer.type,
+                startTime: formatTimeHHMM(startObj),
+                endTime: formatTimeHHMM(endObj),
+                durationSec,
+                note: note || (sleepTimer.type === 'nap' ? 'Daytime nap' : 'Night sleep'),
+              };
+              setSleepEntries((prev) => [newEntry, ...prev]);
+              setSleepTimer((prev) => ({
+                ...prev,
+                status: 'idle',
+                startEpoch: null,
+                alertFired: false,
+              }));
+              notify(
+                `Saved ${formatHuman(durationSec)} ${newEntry.type === 'nap' ? 'daytime nap' : 'night sleep'}`,
+              );
+            }}
+            onDiscardSleepTimer={() => {
+              setSleepTimer((prev) => ({
+                ...prev,
+                status: 'idle',
+                startEpoch: null,
+                alertFired: false,
+              }));
+              notify('Sleep timer discarded', 'info');
+            }}
+            onSaveEntry={(payload) => {
+              if (payload.id) {
+                setSleepEntries((prev) =>
+                  prev.map((e) => (e.id === payload.id ? { ...payload, id: payload.id } : e)),
+                );
+              } else {
+                setSleepEntries((prev) => [{ ...payload, id: makeId('sl') }, ...prev]);
+              }
+              notify('Sleep record saved');
+            }}
+            onDeleteEntry={(entry) =>
+              setConfirmState({
+                title: 'Delete Sleep Record',
+                message: `Remove ${entry.type === 'nap' ? 'daytime nap' : 'night sleep'} on ${entry.date}?`,
+                confirmLabel: 'Delete',
+                onConfirm: () => {
+                  setSleepEntries((prev) => prev.filter((e) => e.id !== entry.id));
+                  setConfirmState(null);
+                  notify('Sleep record deleted', 'info');
+                },
+              })
+            }
+            onSaveSettings={(next) => {
+              setSleepSettings(next);
+              notify('Sleep targets updated');
+            }}
+            onLoadSample={() => {
+              setSleepEntries((prev) => buildSampleSleepWeek(prev));
+              notify('Loaded sample 7-day sleep data');
+            }}
+            onExportCsv={() => {
+              if (sleepEntries.length === 0) {
+                notify('No sleep entries to export.', 'error');
+                return;
+              }
+              const csv = buildSleepCsvContent(sleepEntries);
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `al-sleep-log-${getTodayStr()}.csv`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              URL.revokeObjectURL(url);
+              notify('Sleep CSV exported');
+            }}
+          />
+        )}
+
         {activeTab === 'classes' && (
           <ClassesView
             classes={classes}
@@ -482,11 +655,17 @@ export default function App() {
             entries={entries}
             classes={classes}
             settings={settings}
+            sleepEntries={sleepEntries}
+            sleepSettings={sleepSettings}
             onImportBackup={(payload) => {
               setEntries(payload.entries);
               setClasses(payload.classes);
               setSettings(payload.settings);
-              notify(`Imported ${payload.entries.length} sessions and ${payload.classes.length} classes`);
+              if (payload.sleepEntries) setSleepEntries(payload.sleepEntries);
+              if (payload.sleepSettings) setSleepSettings(payload.sleepSettings);
+              notify(
+                `Imported ${payload.entries.length} sessions, ${payload.sleepEntries?.length ?? 0} sleep records, and ${payload.classes.length} classes`,
+              );
             }}
             onNotify={notify}
           />
@@ -497,7 +676,7 @@ export default function App() {
       {!minimalFocus && (
         <nav
           aria-label="Mobile navigation"
-          className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 px-1 pb-safe"
+          className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-6 px-0.5 pb-safe"
         >
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
@@ -506,12 +685,12 @@ export default function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`flex flex-col items-center justify-center gap-0.5 h-14 text-[11px] font-medium transition-colors ${
+                className={`flex flex-col items-center justify-center gap-0.5 h-14 text-[10px] font-medium transition-colors ${
                   active ? 'text-indigo-600 font-semibold' : 'text-slate-500'
                 }`}
               >
-                <Icon className="w-5 h-5" aria-hidden="true" />
-                <span>{label}</span>
+                <Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+                <span className="truncate max-w-full">{label}</span>
               </button>
             );
           })}

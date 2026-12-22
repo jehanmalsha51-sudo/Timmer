@@ -1,9 +1,21 @@
-import type { BackupPayload, ClassItem, StudyEntry, StudySettings, TimerState } from '../types';
+import type {
+  BackupPayload,
+  ClassItem,
+  SleepEntry,
+  SleepSettings,
+  SleepTimerState,
+  StudyEntry,
+  StudySettings,
+  TimerState,
+} from '../types';
 
 export const ENTRIES_KEY = 'al_focustrack_entries_v1';
 export const CLASSES_KEY = 'al_focustrack_classes_v1';
 export const SETTINGS_KEY = 'al_focustrack_settings_v1';
 export const TIMER_KEY = 'al_focustrack_timer_v1';
+export const SLEEP_ENTRIES_KEY = 'al_focustrack_sleep_entries_v1';
+export const SLEEP_SETTINGS_KEY = 'al_focustrack_sleep_settings_v1';
+export const SLEEP_TIMER_KEY = 'al_focustrack_sleep_timer_v1';
 
 export const DEFAULT_SETTINGS: StudySettings = {
   weekdayGoal: 10,
@@ -21,6 +33,20 @@ export const DEFAULT_TIMER: TimerState = {
   accumulatedMs: 0,
   sessionStartIso: null,
   distractions: [],
+};
+
+export const DEFAULT_SLEEP_SETTINGS: SleepSettings = {
+  nightTargetHours: 7,
+  maxNapMinutes: 30,
+  wakeGoalTime: '05:30',
+};
+
+export const DEFAULT_SLEEP_TIMER: SleepTimerState = {
+  status: 'idle',
+  type: 'nap',
+  startEpoch: null,
+  napLimitMin: 30,
+  alertFired: false,
 };
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -81,10 +107,43 @@ export function saveTimer(timer: TimerState): void {
   safeSet(TIMER_KEY, timer);
 }
 
+export function loadSleepEntries(): SleepEntry[] {
+  const data = safeGet<unknown>(SLEEP_ENTRIES_KEY, []);
+  return Array.isArray(data) ? (data as SleepEntry[]) : [];
+}
+
+export function saveSleepEntries(entries: SleepEntry[]): void {
+  safeSet(SLEEP_ENTRIES_KEY, entries);
+}
+
+export function loadSleepSettings(): SleepSettings {
+  const data = safeGet<Partial<SleepSettings> | null>(SLEEP_SETTINGS_KEY, null);
+  return data && typeof data === 'object'
+    ? { ...DEFAULT_SLEEP_SETTINGS, ...data }
+    : { ...DEFAULT_SLEEP_SETTINGS };
+}
+
+export function saveSleepSettings(settings: SleepSettings): void {
+  safeSet(SLEEP_SETTINGS_KEY, settings);
+}
+
+export function loadSleepTimer(): SleepTimerState {
+  const data = safeGet<Partial<SleepTimerState> | null>(SLEEP_TIMER_KEY, null);
+  return data && typeof data === 'object'
+    ? { ...DEFAULT_SLEEP_TIMER, ...data }
+    : { ...DEFAULT_SLEEP_TIMER };
+}
+
+export function saveSleepTimer(timer: SleepTimerState): void {
+  safeSet(SLEEP_TIMER_KEY, timer);
+}
+
 export function createBackupPayload(
   entries: StudyEntry[],
   classes: ClassItem[],
   settings: StudySettings,
+  sleepEntries?: SleepEntry[],
+  sleepSettings?: SleepSettings,
 ): BackupPayload {
   return {
     app: 'al-focustrack',
@@ -93,6 +152,8 @@ export function createBackupPayload(
     entries,
     classes,
     settings,
+    sleepEntries,
+    sleepSettings,
   };
 }
 
@@ -111,6 +172,13 @@ export function parseBackupPayload(jsonText: string): BackupPayload | null {
         parsed.settings && typeof parsed.settings === 'object'
           ? { ...DEFAULT_SETTINGS, ...parsed.settings }
           : { ...DEFAULT_SETTINGS },
+      sleepEntries: Array.isArray(parsed.sleepEntries)
+        ? (parsed.sleepEntries as SleepEntry[])
+        : undefined,
+      sleepSettings:
+        parsed.sleepSettings && typeof parsed.sleepSettings === 'object'
+          ? { ...DEFAULT_SLEEP_SETTINGS, ...parsed.sleepSettings }
+          : undefined,
     };
   } catch {
     return null;

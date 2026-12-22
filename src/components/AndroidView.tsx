@@ -9,7 +9,14 @@ import {
   Smartphone,
   Upload,
 } from 'lucide-react';
-import type { AndroidBuildConfig, ClassItem, StudyEntry, StudySettings } from '../types';
+import type {
+  AndroidBuildConfig,
+  ClassItem,
+  SleepEntry,
+  SleepSettings,
+  StudyEntry,
+  StudySettings,
+} from '../types';
 import {
   DEFAULT_ANDROID_CONFIG,
   WEB_APP_ANALYSIS,
@@ -30,10 +37,14 @@ interface AndroidViewProps {
   entries: StudyEntry[];
   classes: ClassItem[];
   settings: StudySettings;
+  sleepEntries: SleepEntry[];
+  sleepSettings: SleepSettings;
   onImportBackup: (payload: {
     entries: StudyEntry[];
     classes: ClassItem[];
     settings: StudySettings;
+    sleepEntries?: SleepEntry[];
+    sleepSettings?: SleepSettings;
   }) => void;
   onNotify: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -53,6 +64,8 @@ export const AndroidView: React.FC<AndroidViewProps> = ({
   entries,
   classes,
   settings,
+  sleepEntries,
+  sleepSettings,
   onImportBackup,
   onNotify,
 }) => {
@@ -114,10 +127,10 @@ export const AndroidView: React.FC<AndroidViewProps> = ({
       {
         label: 'Local study storage & JSON backup',
         ready: hasLocalStorage,
-        detail: `${entries.length} sessions · ${classes.length} classes`,
+        detail: `${entries.length} sessions · ${sleepEntries.length} sleep · ${classes.length} classes`,
       },
     ];
-  }, [entries.length, classes.length]);
+  }, [entries.length, classes.length, sleepEntries.length]);
 
   const handleDownloadZip = async () => {
     if (!configReady) {
@@ -147,7 +160,7 @@ export const AndroidView: React.FC<AndroidViewProps> = ({
   };
 
   const handleExportJsonBackup = () => {
-    const payload = createBackupPayload(entries, classes, settings);
+    const payload = createBackupPayload(entries, classes, settings, sleepEntries, sleepSettings);
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -175,6 +188,8 @@ export const AndroidView: React.FC<AndroidViewProps> = ({
         entries: parsed.entries,
         classes: parsed.classes,
         settings: parsed.settings,
+        sleepEntries: parsed.sleepEntries,
+        sleepSettings: parsed.sleepSettings,
       });
     } catch {
       onNotify('Could not read the selected file.', 'error');

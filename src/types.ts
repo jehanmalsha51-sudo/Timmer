@@ -1,7 +1,33 @@
-export type TabId = 'study' | 'classes' | 'analysis' | 'logs' | 'android';
+export type TabId = 'study' | 'sleep' | 'classes' | 'analysis' | 'logs' | 'android';
 
 export type TimerMode = 'stopwatch' | 'focus';
 export type TimerStatus = 'idle' | 'running' | 'paused';
+
+export type SleepType = 'night' | 'nap';
+
+export interface SleepEntry {
+  id: string;
+  date: string; // YYYY-MM-DD (wake date)
+  type: SleepType;
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  durationSec: number;
+  note: string;
+}
+
+export interface SleepSettings {
+  nightTargetHours: number; // e.g., 7
+  maxNapMinutes: number; // e.g., 30
+  wakeGoalTime: string; // HH:mm e.g. '05:30'
+}
+
+export interface SleepTimerState {
+  status: 'idle' | 'running';
+  type: SleepType;
+  startEpoch: number | null;
+  napLimitMin: number;
+  alertFired: boolean;
+}
 
 export type DayOfWeek =
   | 'Saturday'
@@ -76,4 +102,6 @@ export interface BackupPayload {
   entries: StudyEntry[];
   classes: ClassItem[];
   settings: StudySettings;
+  sleepEntries?: SleepEntry[];
+  sleepSettings?: SleepSettings;
 }
