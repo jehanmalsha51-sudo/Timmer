@@ -90,27 +90,42 @@ export const EntryModal: React.FC<{
   onSave: (entry: Omit<StudyEntry, 'id'> & { id?: string }) => void;
 }> = ({ entry, defaultSubject, onClose, onSave }) => {
   const [date, setDate] = useState(entry ? entry.date : getTodayStr());
-  const [hours, setHours] = useState(entry ? Math.floor(entry.durationSec / 3600) : 1);
-  const [minutes, setMinutes] = useState(entry ? Math.floor((entry.durationSec % 3600) / 60) : 0);
+  const [hours, setHours] = useState(entry ? String(Math.floor(entry.durationSec / 3600)) : '1');
+  const [minutes, setMinutes] = useState(entry ? String(Math.floor((entry.durationSec % 3600) / 60)) : '0');
   const [subject, setSubject] = useState(entry ? entry.subject || 'Combined Maths' : defaultSubject);
   const [distractions, setDistractions] = useState(
-    entry && Array.isArray(entry.distractions) ? entry.distractions.length : 0,
+    entry && Array.isArray(entry.distractions) ? String(entry.distractions.length) : '0',
   );
   const [note, setNote] = useState(entry ? entry.note || '' : '');
   const [error, setError] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const durSec = Math.max(0, hours) * 3600 + Math.max(0, minutes) * 60;
+    const parsedHours = hours.trim() === '' ? 0 : parseInt(hours, 10);
+    const parsedMinutes = minutes.trim() === '' ? 0 : parseInt(minutes, 10);
+    const parsedDistractions = distractions.trim() === '' ? 0 : parseInt(distractions, 10);
+
+    if (Number.isNaN(parsedHours) || parsedHours < 0 || parsedHours > 24) {
+      setError('Enter hours between 0 and 24.');
+      return;
+    }
+    if (Number.isNaN(parsedMinutes) || parsedMinutes < 0 || parsedMinutes > 59) {
+      setError('Enter minutes between 0 and 59.');
+      return;
+    }
+
+    const durSec = parsedHours * 3600 + parsedMinutes * 60;
     if (!date || durSec <= 0) {
       setError('Enter a valid date and duration greater than 0.');
       return;
     }
+
+    const distractionCount = Number.isNaN(parsedDistractions) ? 0 : Math.min(99, Math.max(0, parsedDistractions));
     const existingDistractions = entry?.distractions ?? [];
     const nextDistractions =
-      distractions === existingDistractions.length
+      distractionCount === existingDistractions.length
         ? existingDistractions
-        : Array.from({ length: Math.max(0, distractions) }, (_, i) => existingDistractions[i] || 'Other');
+        : Array.from({ length: distractionCount }, (_, i) => existingDistractions[i] || 'Other');
 
     onSave({
       id: entry?.id,
@@ -139,23 +154,35 @@ export const EntryModal: React.FC<{
           <label className="block">
             <span className="block text-xs font-semibold text-slate-700 mb-1">Hours</span>
             <input
-              type="number"
-              min={0}
-              max={24}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={2}
+              autoComplete="off"
+              placeholder="0"
               value={hours}
-              onChange={(e) => setHours(parseInt(e.target.value, 10) || 0)}
-              className="w-full px-3 py-2 min-h-[42px] text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(e) => {
+                setHours(e.target.value.replace(/\D/g, ''));
+                if (error) setError('');
+              }}
+              className="w-full px-3 py-2 min-h-[44px] text-base sm:text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </label>
           <label className="block">
             <span className="block text-xs font-semibold text-slate-700 mb-1">Minutes</span>
             <input
-              type="number"
-              min={0}
-              max={59}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={2}
+              autoComplete="off"
+              placeholder="0"
               value={minutes}
-              onChange={(e) => setMinutes(parseInt(e.target.value, 10) || 0)}
-              className="w-full px-3 py-2 min-h-[42px] text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(e) => {
+                setMinutes(e.target.value.replace(/\D/g, ''));
+                if (error) setError('');
+              }}
+              className="w-full px-3 py-2 min-h-[44px] text-base sm:text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </label>
         </div>
@@ -166,7 +193,7 @@ export const EntryModal: React.FC<{
             <select
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="w-full px-3 py-2 min-h-[42px] text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full px-3 py-2 min-h-[44px] text-base sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               {SUBJECTS.map((s) => (
                 <option key={s} value={s}>
@@ -178,12 +205,15 @@ export const EntryModal: React.FC<{
           <label className="block">
             <span className="block text-xs font-semibold text-slate-700 mb-1">Distractions</span>
             <input
-              type="number"
-              min={0}
-              max={99}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={2}
+              autoComplete="off"
+              placeholder="0"
               value={distractions}
-              onChange={(e) => setDistractions(Math.max(0, parseInt(e.target.value, 10) || 0))}
-              className="w-full px-3 py-2 min-h-[42px] text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(e) => setDistractions(e.target.value.replace(/\D/g, ''))}
+              className="w-full px-3 py-2 min-h-[44px] text-base sm:text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </label>
         </div>
@@ -195,7 +225,7 @@ export const EntryModal: React.FC<{
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="e.g. Mechanics Past Paper 2022"
-            className="w-full px-3 py-2 min-h-[42px] text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-2 min-h-[44px] text-base sm:text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </label>
 
@@ -335,17 +365,19 @@ export const SettingsModal: React.FC<{
   onClose: () => void;
   onSave: (settings: StudySettings) => void;
 }> = ({ settings, onClose, onSave }) => {
-  const [weekdayGoal, setWeekdayGoal] = useState(settings.weekdayGoal);
-  const [weekendGoal, setWeekendGoal] = useState(settings.weekendGoal);
+  const [weekdayGoal, setWeekdayGoal] = useState(String(settings.weekdayGoal));
+  const [weekendGoal, setWeekendGoal] = useState(String(settings.weekendGoal));
   const [motto, setMotto] = useState(settings.motto);
   const [examDate, setExamDate] = useState(settings.examDate);
   const [soundEnabled, setSoundEnabled] = useState(settings.soundEnabled);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedWeekday = parseFloat(weekdayGoal);
+    const parsedWeekend = parseFloat(weekendGoal);
     onSave({
-      weekdayGoal: Math.max(1, Number(weekdayGoal) || 10),
-      weekendGoal: Math.max(1, Number(weekendGoal) || 6),
+      weekdayGoal: Number.isFinite(parsedWeekday) ? Math.min(18, Math.max(1, parsedWeekday)) : 10,
+      weekendGoal: Number.isFinite(parsedWeekend) ? Math.min(18, Math.max(1, parsedWeekend)) : 6,
       motto: motto.trim(),
       examDate,
       soundEnabled,
@@ -359,27 +391,25 @@ export const SettingsModal: React.FC<{
           <label className="block">
             <span className="block text-xs font-semibold text-slate-700 mb-1">Weekday Goal (Mon–Fri)</span>
             <input
-              type="number"
-              min={1}
-              max={18}
-              step={0.5}
-              required
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="10"
               value={weekdayGoal}
-              onChange={(e) => setWeekdayGoal(parseFloat(e.target.value) || 10)}
-              className="w-full px-3 py-2 min-h-[42px] text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(e) => setWeekdayGoal(e.target.value.replace(/[^0-9.]/g, ''))}
+              className="w-full px-3 py-2 min-h-[44px] text-base sm:text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </label>
           <label className="block">
             <span className="block text-xs font-semibold text-slate-700 mb-1">Weekend Goal (Sat–Sun)</span>
             <input
-              type="number"
-              min={1}
-              max={18}
-              step={0.5}
-              required
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="6"
               value={weekendGoal}
-              onChange={(e) => setWeekendGoal(parseFloat(e.target.value) || 6)}
-              className="w-full px-3 py-2 min-h-[42px] text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(e) => setWeekendGoal(e.target.value.replace(/[^0-9.]/g, ''))}
+              className="w-full px-3 py-2 min-h-[44px] text-base sm:text-sm font-mono-tabular border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </label>
         </div>
